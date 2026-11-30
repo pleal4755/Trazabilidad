@@ -84,7 +84,10 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
   .leaflet-popup-content{font-family:Inter,sans-serif;font-size:.82rem;line-height:1.5}
   .leaflet-popup-content .pl{font-family:"JetBrains Mono",monospace;font-weight:700;font-size:.95rem;color:var(--brand-deep)}
   .controls select{font-family:inherit;font-size:.9rem;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
-  #vistaIng .row{grid-template-columns:1fr .6fr 1fr 1fr;padding:8px 14px;font-size:.82rem}
+  #vistaIng .row{grid-template-columns:1fr .6fr 1fr 1fr 1fr;padding:8px 14px;font-size:.82rem}
+  #vistaIng .row.consalto{background:var(--amber-soft)}
+  #vistaIng .salto{padding:6px 14px;background:var(--amber-soft);border-top:1px solid var(--line);border-left:4px solid var(--amber);color:#7a4a08;font-size:.8rem;font-weight:500}
+  #vistaIng .ticketchip{margin:0}
   #vistaIng .row .placa{font-size:.85rem}
   #vistaIng .row.head{font-size:.66rem}
   #vistaIng .gpschip{margin-top:0;font-size:.72rem;padding:2px 7px}
@@ -226,11 +229,17 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           <option value="ultimas10">Últimas 10</option>
         </select>
       </span>
+      <span>Color de ticket:
+        <select id="filtroIngColor" onchange="pintarIngresadas()">
+          <option value="">Todos</option>
+        </select>
+      </span>
       <button class="btn prim" onclick="cargarIngresadas()">Actualizar</button>
+      <button class="btn" onclick="exportarIngresadasExcel()">Bajar a Excel</button>
       <span id="ingCount" style="color:var(--muted);font-size:.85rem"></span>
     </div>
     <div class="panel">
-      <div class="row head ing"><span>Placa</span><span>Unidad</span><span>Fecha y hora</span><span>GPS</span></div>
+      <div class="row head ing"><span>Placa</span><span>Unidad</span><span>Ticket</span><span>Fecha y hora</span><span>GPS</span></div>
       <div id="cuerpoIng"><div class="estado">Cargando…</div></div>
     </div>
   </section>
@@ -591,13 +600,45 @@ async function cargarTodos(silencioso){
 let ingresadasCache = [];
 function cargarIngresadas(){
   fetch(API + '?accion=ingresadas').then(r=>r.json())
-    .then(r=>{ if(r.ok){ ingresadasCache = r.lista||[]; pintarIngresadas(); }
+    .then(r=>{ if(r.ok){ ingresadasCache = r.lista||[]; poblarColoresIng(); pintarIngresadas(); }
                else $('cuerpoIng').innerHTML='<div class="estado err">No se pudo cargar.</div>'; })
     .catch(()=>{ $('cuerpoIng').innerHTML='<div class="estado err">Error de conexión.</div>'; });
 }
-function pintarIngresadas(){
-  let lista = ingresadasCache.slice();
-  lista.sort((a,b)=> new Date(b.ts_ingreso) - new Date(a.ts_ingreso)); // más reciente primero
+// Llena el selector de color solo con los colores de ticket que sí aparecen en los datos
+const SIN_COLOR = '__sin';
+function poblarColoresIng(){
+  const sel = $('filtroIngColor'), previo = sel.value;
+  const presentes = new Set(ingresadasCache.map(x=>x.ticket_color||''));
+  const orden = Object.keys(PALETA_COLORES);
+  const colores = [...presentes].filter(Boolean).sort((a,b)=>{
+    const ia = orden.indexOf(a), ib = orden.indexOf(b);
+    return (ia<0?99:ia) - (ib<0?99:ib) || a.localeCompare(b);
+  });
+  sel.innerHTML = '<option value="">Todos</option>' +
+    colores.map(c=>'<option value="'+c+'">'+c+'</option>').join('') +
+    (presentes.has('') ? '<option value="'+SIN_COLOR+'">Sin color</option>' : '');
+  sel.value = [...sel.options].some(o=>o.value===previo) ? previo : '';
+}
+// Detecta saltos en el correlativo del ticket, por color, sobre TODAS las ingresadas
+// (así un salto sigue marcado aunque el filtro de hora oculte la fila anterior).
+function marcarSaltosTicket(filas){
+  const grupos = {};
+  filas.forEach(f=>{ if(!isNaN(f._n)) (grupos[f.ticket_color||''] = grupos[f.ticket_color||''] || []).push(f); });
+  Object.values(grupos).forEach(g=>{
+    g.sort((a,b)=>a._n-b._n);
+    for(let i=1;i<g.length;i++){
+      if(g[i]._n - g[i-1]._n > 1){ g[i].salto = { desde:g[i-1]._n+1, hasta:g[i]._n-1 }; }
+    }
+  });
+}
+// Lista de ingresadas tal como se ve en pantalla (filtros aplicados, ordenada por color y ticket,
+// con los saltos del correlativo marcados). La usan la tabla y la exportación a Excel.
+function listaIngresadasVista(){
+  const todas = ingresadasCache.map(x=>({...x, _n: parseInt(x.ticket_numero,10), salto:null}));
+  marcarSaltosTicket(todas);
+
+  let lista = todas.slice();
+  lista.sort((a,b)=> new Date(b.ts_ingreso) - new Date(a.ts_ingreso)); // más reciente primero (para los filtros de tiempo)
   const filtro = $('filtroIng').value;
   if(filtro==='hora'){
     const limite = Date.now() - 3600000;
@@ -605,18 +646,74 @@ function pintarIngresadas(){
   } else if(filtro==='ultimas10'){
     lista = lista.slice(0,10);
   }
-  $('ingCount').textContent = lista.length + (lista.length===1?' unidad':' unidades');
+  const fc = $('filtroIngColor').value;
+  if(fc===SIN_COLOR) lista = lista.filter(x=>!x.ticket_color);
+  else if(fc) lista = lista.filter(x=>x.ticket_color===fc);
+
+  // Orden de presentación: por color (en el orden de la paleta) y luego por número de ticket
+  const orden = Object.keys(PALETA_COLORES);
+  const rangoColor = c=>{ if(!c) return 999; const i=orden.indexOf(c); return i<0?500:i; };
+  lista.sort((a,b)=>
+    rangoColor(a.ticket_color)-rangoColor(b.ticket_color) ||
+    (a.ticket_color||'').localeCompare(b.ticket_color||'') ||
+    (isNaN(a._n)-isNaN(b._n)) || (a._n-b._n) ||
+    new Date(a.ts_ingreso)-new Date(b.ts_ingreso));
+  return lista;
+}
+function pintarIngresadas(){
+  const lista = listaIngresadasVista();
+  const nSaltos = lista.filter(x=>x.salto).length;
+  $('ingCount').textContent = lista.length + (lista.length===1?' unidad':' unidades') +
+    (nSaltos ? ' · ⚠ '+nSaltos+(nSaltos===1?' salto':' saltos')+' en el correlativo' : '');
   if(!lista.length){ $('cuerpoIng').innerHTML='<div class="estado">Sin unidades para este filtro.</div>'; return; }
   $('cuerpoIng').innerHTML = lista.map(x=>{
     const gps = x.gps ? ('<span class="gpschip">GPS '+x.gps+'</span>') : '<span class="gpschip vacio">sin GPS</span>';
-    const tkchip = ticketChipHtml(x.ticket_numero, x.ticket_color);
-    return `<div class="row ing">
+    const tkchip = ticketChipHtml(x.ticket_numero, x.ticket_color) || '<span class="gpschip vacio">sin ticket</span>';
+    let aviso = '';
+    if(x.salto){
+      const s = x.salto, rango = s.desde===s.hasta ? ('el N° '+s.desde) : ('los N° '+s.desde+' al '+s.hasta+' ('+(s.hasta-s.desde+1)+')');
+      aviso = '<div class="salto">⚠ Salto en el correlativo'+(x.ticket_color?(' '+x.ticket_color):'')+': faltan '+rango+'</div>';
+    }
+    return aviso + `<div class="row ing${x.salto?' consalto':''}">
       <span class="placa mono">${x.placa}${x.tipo?('<br><span class="subinfo">'+x.tipo+'</span>'):''}</span>
       <span class="mono" style="color:var(--muted)">${x.unidad||'—'}</span>
+      <span>${tkchip}</span>
       <span class="mono" style="color:var(--muted)">${fmtFechaHora(x.ts_ingreso)}</span>
-      <span>${gps}${tkchip}</span>
+      <span>${gps}</span>
     </div>`;
   }).join('');
+}
+
+// Baja a Excel lo que se ve en pantalla (respeta el filtro de hora y de color, mismo orden)
+function exportarIngresadasExcel(){
+  if(typeof XLSX==='undefined'){ alert('La librería de Excel no cargó. Revisa tu conexión y recarga.'); return; }
+  const lista = listaIngresadasVista();
+  if(!lista.length){ alert('No hay unidades ingresadas para exportar con este filtro.'); return; }
+  const p2 = n=>('0'+n).slice(-2);
+  const cols = ['Color ticket','N° ticket','Placa','Unidad','Tipo','Color unidad','Fecha','Hora','GPS','Correlativo'];
+  const datos = lista.map(x=>{
+    const d = new Date(x.ts_ingreso), ok = !isNaN(d);
+    return {
+      'Color ticket': x.ticket_color||'',
+      'N° ticket': isNaN(x._n) ? (x.ticket_numero||'') : x._n,
+      'Placa': x.placa,
+      'Unidad': x.unidad||'',
+      'Tipo': x.tipo||'',
+      'Color unidad': x.color||'',
+      'Fecha': ok ? p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear() : '',
+      'Hora': ok ? p2(d.getHours())+':'+p2(d.getMinutes()) : '',
+      'GPS': x.gps||'',
+      'Correlativo': x.salto ? ('SALTO: faltan '+(x.salto.desde===x.salto.hasta ? 'el '+x.salto.desde : 'del '+x.salto.desde+' al '+x.salto.hasta)) : ''
+    };
+  });
+  const ws = XLSX.utils.json_to_sheet(datos, {header:cols});
+  ws['!cols'] = [{wch:13},{wch:10},{wch:14},{wch:9},{wch:10},{wch:13},{wch:11},{wch:7},{wch:12},{wch:30}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Ingresadas');
+  const f = new Date(), fecha = f.getFullYear()+p2(f.getMonth()+1)+p2(f.getDate());
+  const fc = $('filtroIngColor').value;
+  const sufijo = fc ? '_'+(fc===SIN_COLOR?'sin_color':fc) : '';
+  XLSX.writeFile(wb, 'Ingresadas'+sufijo+'_'+fecha+'.xlsx');
 }
 
 // ── Reinicio para nuevo barco (pide clave; el backend la valida) ──
