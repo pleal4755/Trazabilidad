@@ -236,6 +236,13 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           <option value="">Todos</option>
         </select>
       </span>
+      <span>Alarmas:
+        <select id="filtroIngAlarma" onchange="pintarIngresadas()">
+          <option value="">Mostrar todo</option>
+          <option value="saltos">Solo saltos del correlativo</option>
+          <option value="rojos">Solo saltos que no vienen en ruta</option>
+        </select>
+      </span>
       <button class="btn prim" onclick="cargarIngresadas()">Actualizar</button>
       <button class="btn" onclick="exportarIngresadasExcel()">Bajar a Excel</button>
       <span id="ingCount" style="color:var(--muted);font-size:.85rem"></span>
@@ -652,20 +659,25 @@ function marcarSaltosTicket(filas){
     }
   });
 }
-// "4, 6–8" a partir de [4,6,7,8]
-function rangosNum(arr){
-  const out = []; let i = 0;
-  while(i<arr.length){ let j=i; while(j+1<arr.length && arr[j+1]===arr[j]+1) j++; out.push(j>i ? arr[i]+'–'+arr[j] : ''+arr[i]); i=j+1; }
-  return out.join(', ');
+// Lista corta de números: [4,5] → "4 y 5", [4,6,7] → "4, 6 y 7", [4,5,6,7] → "4 al 7"
+function listaNum(arr){
+  const partes = []; let i = 0;
+  while(i<arr.length){
+    let j=i; while(j+1<arr.length && arr[j+1]===arr[j]+1) j++;
+    if(j-i>=3) partes.push(arr[i]+' al '+arr[j]); else for(let k=i;k<=j;k++) partes.push(''+arr[k]);
+    i=j+1;
+  }
+  return partes.length>1 ? partes.slice(0,-1).join(', ')+' y '+partes[partes.length-1] : (partes[0]||'');
 }
-// Texto del salto: faltantes + qué viene en ruta + qué quedó sin ubicar
+// Texto del salto: "Pendientes: 4 al 6 · Todas en ruta" / "… · En ruta, excepto 4 y 6"
 function textoSalto(s){
-  const faltan = s.desde===s.hasta ? ('el N° '+s.desde) : ('los N° '+s.desde+' al '+s.hasta+' ('+(s.hasta-s.desde+1)+')');
-  let t = 'faltan '+faltan;
-  if(!s.validado) return t+' · no se pudo validar contra las unidades en ruta';
-  if(s.enRuta.length) t += ' · En ruta: '+s.enRuta.map(e=>'N° '+e.n+' ('+e.placa+')').join(', ');
-  if(s.sinUbicar.length) t += ' · SIN UBICAR (no viene en ruta): N° '+rangosNum(s.sinUbicar);
-  else t += ' · todos vienen en ruta';
+  const todos = []; for(let m=s.desde;m<=s.hasta;m++) todos.push(m);
+  const uno = todos.length===1;
+  let t = (uno?'Pendiente: ':'Pendientes: ')+listaNum(todos);
+  if(!s.validado) return t+' · sin validar contra en ruta';
+  if(!s.sinUbicar.length) t += uno ? ' · En ruta' : ' · Todas en ruta';
+  else if(!s.enRuta.length) t += uno ? ' · No viene en ruta' : ' · Ninguna en ruta';
+  else t += ' · En ruta, excepto '+listaNum(s.sinUbicar);
   return t;
 }
 // Lista de ingresadas tal como se ve en pantalla (filtros aplicados, ordenada por color y ticket,
@@ -676,7 +688,13 @@ function listaIngresadasVista(){
 
   let lista = todas.slice();
   lista.sort((a,b)=> new Date(b.ts_ingreso) - new Date(a.ts_ingreso)); // más reciente primero (para los filtros de tiempo)
-  const filtro = $('filtroIng').value;
+  // Filtro de alarmas: deja solo las filas con salto del correlativo. Tiene prioridad sobre el filtro
+  // de hora/últimas 10 (si no, una alarma antigua quedaría oculta), así que ese selector se desactiva.
+  const alarma = $('filtroIngAlarma').value;
+  $('filtroIng').disabled = !!alarma;
+  const filtro = alarma ? 'todas' : $('filtroIng').value;
+  if(alarma==='saltos') lista = lista.filter(x=>x.salto);
+  else if(alarma==='rojos') lista = lista.filter(x=>x.salto && x.salto.sinUbicar.length);
   if(filtro==='hora'){
     const limite = Date.now() - 3600000;
     lista = lista.filter(x=> new Date(x.ts_ingreso).getTime() >= limite);
@@ -703,15 +721,23 @@ function pintarIngresadas(){
   const nRojos = lista.filter(x=>x.salto && x.salto.sinUbicar.length).length;
   $('ingCount').textContent = lista.length + (lista.length===1?' unidad':' unidades') +
     (nSaltos ? ' · ⚠ '+nSaltos+(nSaltos===1?' salto':' saltos')+' en el correlativo' +
-      (nRojos ? ' ('+nRojos+' con números sin ubicar)' : '') : '');
-  if(!lista.length){ $('cuerpoIng').innerHTML='<div class="estado">Sin unidades para este filtro.</div>'; return; }
+      (nRojos ? ' ('+nRojos+' con pendientes que no vienen en ruta)' : '') : '');
+  if(!lista.length){
+    const al = $('filtroIngAlarma').value;
+    $('cuerpoIng').innerHTML = '<div class="estado">' + (
+      al==='saltos' ? '✓ Sin saltos en el correlativo.' :
+      al==='rojos'  ? (enRutaCache===null ? 'No se pudo leer lo que viene en ruta; no es posible validar.' : '✓ Ningún salto con pendientes fuera de ruta.') :
+      'Sin unidades para este filtro.') + '</div>';
+    return;
+  }
   $('cuerpoIng').innerHTML = lista.map(x=>{
     const gps = x.gps ? ('<span class="gpschip">GPS '+x.gps+'</span>') : '<span class="gpschip vacio">sin GPS</span>';
     const tkchip = ticketChipHtml(x.ticket_numero, x.ticket_color) || '<span class="gpschip vacio">sin ticket</span>';
     let aviso = '';
     const rojo = x.salto && x.salto.sinUbicar.length ? ' rojo' : '';
     if(x.salto){
-      aviso = '<div class="salto'+rojo+'">⚠ Salto en el correlativo'+(x.ticket_color?(' '+x.ticket_color):'')+': '+textoSalto(x.salto)+'</div>';
+      const placas = x.salto.enRuta.map(e=>'N° '+e.n+': '+e.placa).join(' · ');
+      aviso = '<div class="salto'+rojo+'"'+(placas?' title="En ruta → '+placas+'"':'')+'>⚠ '+(x.ticket_color?x.ticket_color+' · ':'')+textoSalto(x.salto)+'</div>';
     }
     return aviso + `<div class="row ing${x.salto?' consalto'+rojo:''}">
       <span class="placa mono">${x.placa}${x.tipo?('<br><span class="subinfo">'+x.tipo+'</span>'):''}</span>
@@ -742,7 +768,7 @@ function exportarIngresadasExcel(){
       'Fecha': ok ? p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear() : '',
       'Hora': ok ? p2(d.getHours())+':'+p2(d.getMinutes()) : '',
       'GPS': x.gps||'',
-      'Correlativo': x.salto ? ((x.salto.sinUbicar.length ? 'SIN UBICAR — ' : 'SALTO — ')+textoSalto(x.salto)) : ''
+      'Correlativo': x.salto ? textoSalto(x.salto) : ''
     };
   });
   const ws = XLSX.utils.json_to_sheet(datos, {header:cols});
@@ -751,7 +777,8 @@ function exportarIngresadasExcel(){
   XLSX.utils.book_append_sheet(wb, ws, 'Ingresadas');
   const f = new Date(), fecha = f.getFullYear()+p2(f.getMonth()+1)+p2(f.getDate());
   const fc = $('filtroIngColor').value;
-  const sufijo = fc ? '_'+(fc===SIN_COLOR?'sin_color':fc) : '';
+  const al = $('filtroIngAlarma').value;
+  const sufijo = (fc ? '_'+(fc===SIN_COLOR?'sin_color':fc) : '') + (al==='saltos'?'_saltos':al==='rojos'?'_saltos_fuera_de_ruta':'');
   XLSX.writeFile(wb, 'Ingresadas'+sufijo+'_'+fecha+'.xlsx');
 }
 
