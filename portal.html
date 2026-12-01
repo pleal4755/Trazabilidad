@@ -244,8 +244,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       <span>Alarmas:
         <select id="filtroIngAlarma" onchange="pintarIngresadas()">
           <option value="">Mostrar todo</option>
-          <option value="saltos">Solo saltos del correlativo</option>
-          <option value="rojos">Solo saltos que no vienen en ruta</option>
+          <option value="saltos">Solo alarmas del correlativo</option>
+          <option value="rojos">Solo alarmas rojas (fuera de ruta o sin número)</option>
         </select>
       </span>
       <button class="btn prim" onclick="cargarIngresadas()">Actualizar</button>
@@ -698,8 +698,13 @@ function marcarSaltosTicket(filas){
     const n = parseInt(u.ticket_numero,10);
     if(!isNaN(n)) (ruta[u.ticket_color||''] = ruta[u.ticket_color||''] || {})[n] = u.placa;
   });
-  const grupos = {};
-  filas.forEach(f=>{ if(!isNaN(f._n)) (grupos[f.ticket_color||''] = grupos[f.ticket_color||''] || []).push(f); });
+  const grupos = {}, sinNum = {}; // sinNum: color -> unidades ingresadas sin número de ticket
+  filas.forEach(f=>{
+    const c = f.ticket_color||'';
+    if(!isNaN(f._n)) (grupos[c] = grupos[c] || []).push(f);
+    else (sinNum[c] = sinNum[c] || []).push(f);
+  });
+  const candidatos = {}; // color -> números faltantes que NO vienen en ruta (a quién podría corresponder una unidad sin número)
   Object.entries(grupos).forEach(([color,g])=>{
     g.sort((a,b)=>a._n-b._n);
     for(let i=1;i<g.length;i++){
@@ -709,9 +714,15 @@ function marcarSaltosTicket(filas){
           const placa = (ruta[color]||{})[m];
           if(placa) enRuta.push({n:m, placa}); else sinUbicar.push(m);
         }
-        g[i].salto = { desde:g[i-1]._n+1, hasta:g[i]._n-1, enRuta, sinUbicar: validado ? sinUbicar : [], validado };
+        (candidatos[color] = candidatos[color] || []).push(...sinUbicar);
+        g[i].salto = { desde:g[i-1]._n+1, hasta:g[i]._n-1, enRuta, sinUbicar: validado ? sinUbicar : [], validado,
+                       sinNumero: (sinNum[color]||[]).map(u=>u.placa) };
       }
     }
+  });
+  // Unidades ingresadas sin número: se marcan y se sugiere qué números pendientes podrían ser suyos
+  Object.entries(sinNum).forEach(([color,us])=>{
+    us.forEach(u=>{ u.sinNum = { candidatos: candidatos[color]||[] }; });
   });
 }
 // Lista corta de números: [4,5] → "4 y 5", [4,6,7] → "4, 6 y 7", [4,5,6,7] → "4 al 7"
@@ -729,11 +740,20 @@ function textoSalto(s){
   const todos = []; for(let m=s.desde;m<=s.hasta;m++) todos.push(m);
   const uno = todos.length===1;
   let t = (uno?'Pendiente: ':'Pendientes: ')+listaNum(todos);
-  if(!s.validado) return t+' · sin validar contra en ruta';
-  if(!s.sinUbicar.length) t += uno ? ' · En ruta' : ' · Todas en ruta';
+  if(!s.validado) t += ' · sin validar contra en ruta';
+  else if(!s.sinUbicar.length) t += uno ? ' · En ruta' : ' · Todas en ruta';
   else if(!s.enRuta.length) t += uno ? ' · No viene en ruta' : ' · Ninguna en ruta';
   else t += ' · En ruta, excepto '+listaNum(s.sinUbicar);
+  // Si hay unidades de este color ingresadas sin número, probablemente explican el pendiente
+  const sn = s.sinNumero||[];
+  if(sn.length) t += ' · Sin número: '+sn.slice(0,3).join(', ')+(sn.length>3?' y '+(sn.length-3)+' más':'');
   return t;
+}
+// Texto de una unidad ingresada sin número de ticket
+function textoSinNum(s){
+  const c = s.candidatos;
+  if(!c.length) return 'Sin número de ticket · no hay números pendientes en este color';
+  return 'Sin número de ticket · podría ser el '+(c.length===1 ? c[0] : c.slice(0,-1).join(', ')+' o '+c[c.length-1]);
 }
 // Lista de ingresadas tal como se ve en pantalla (filtros aplicados, ordenada por color y ticket,
 // con los saltos del correlativo marcados). La usan la tabla y la exportación a Excel.
@@ -748,8 +768,8 @@ function listaIngresadasVista(){
   const alarma = $('filtroIngAlarma').value;
   $('filtroIng').disabled = !!alarma;
   const filtro = alarma ? 'todas' : $('filtroIng').value;
-  if(alarma==='saltos') lista = lista.filter(x=>x.salto);
-  else if(alarma==='rojos') lista = lista.filter(x=>x.salto && x.salto.sinUbicar.length);
+  if(alarma==='saltos') lista = lista.filter(x=>x.salto || x.sinNum);
+  else if(alarma==='rojos') lista = lista.filter(esAlarmaRoja);
   if(filtro==='hora'){
     const limite = Date.now() - 3600000;
     lista = lista.filter(x=> new Date(x.ts_ingreso).getTime() >= limite);
@@ -770,18 +790,22 @@ function listaIngresadasVista(){
     new Date(a.ts_ingreso)-new Date(b.ts_ingreso));
   return lista;
 }
+// Alarma roja: salto con pendientes que no vienen en ruta, o unidad ingresada sin número de ticket
+function esAlarmaRoja(x){ return !!(x.sinNum || (x.salto && x.salto.sinUbicar.length)); }
 function pintarIngresadas(){
   const lista = listaIngresadasVista();
   const nSaltos = lista.filter(x=>x.salto).length;
+  const nSinNum = lista.filter(x=>x.sinNum).length;
   const nRojos = lista.filter(x=>x.salto && x.salto.sinUbicar.length).length;
   $('ingCount').textContent = lista.length + (lista.length===1?' unidad':' unidades') +
     (nSaltos ? ' · ⚠ '+nSaltos+(nSaltos===1?' salto':' saltos')+' en el correlativo' +
-      (nRojos ? ' ('+nRojos+' con pendientes que no vienen en ruta)' : '') : '');
+      (nRojos ? ' ('+nRojos+' con pendientes que no vienen en ruta)' : '') : '') +
+    (nSinNum ? ' · ⚠ '+nSinNum+(nSinNum===1?' unidad sin número de ticket':' unidades sin número de ticket') : '');
   if(!lista.length){
     const al = $('filtroIngAlarma').value;
     $('cuerpoIng').innerHTML = '<div class="estado">' + (
-      al==='saltos' ? '✓ Sin saltos en el correlativo.' :
-      al==='rojos'  ? (enRutaCache===null ? 'No se pudo leer lo que viene en ruta; no es posible validar.' : '✓ Ningún salto con pendientes fuera de ruta.') :
+      al==='saltos' ? '✓ Sin saltos en el correlativo ni unidades sin número.' :
+      al==='rojos'  ? (enRutaCache===null ? 'No se pudo leer lo que viene en ruta; no es posible validar.' : '✓ Ninguna alarma roja: no hay pendientes fuera de ruta ni unidades sin número.') :
       'Sin unidades para este filtro.') + '</div>';
     return;
   }
@@ -789,12 +813,14 @@ function pintarIngresadas(){
     const gps = x.gps ? ('<span class="gpschip">GPS '+x.gps+'</span>') : '<span class="gpschip vacio">sin GPS</span>';
     const tkchip = ticketChipHtml(x.ticket_numero, x.ticket_color) || '<span class="gpschip vacio">sin ticket</span>';
     let aviso = '';
-    const rojo = x.salto && x.salto.sinUbicar.length ? ' rojo' : '';
+    const rojo = esAlarmaRoja(x) ? ' rojo' : '';
     if(x.salto){
       const placas = x.salto.enRuta.map(e=>'N° '+e.n+': '+e.placa).join(' · ');
       aviso = '<div class="salto'+rojo+'"'+(placas?' title="En ruta → '+placas+'"':'')+'>⚠ '+(x.ticket_color?x.ticket_color+' · ':'')+textoSalto(x.salto)+'</div>';
+    } else if(x.sinNum){
+      aviso = '<div class="salto rojo">⚠ '+(x.ticket_color?x.ticket_color+' · ':'')+textoSinNum(x.sinNum)+'</div>';
     }
-    return aviso + `<div class="row ing${x.salto?' consalto'+rojo:''}">
+    return aviso + `<div class="row ing${(x.salto||x.sinNum)?' consalto'+rojo:''}">
       <span class="placa mono">${x.placa}${x.tipo?('<br><span class="subinfo">'+x.tipo+'</span>'):''}</span>
       <span class="mono" style="color:var(--muted)">${x.unidad||'—'}</span>
       <span>${tkchip}</span>
@@ -823,7 +849,7 @@ function exportarIngresadasExcel(){
       'Fecha': ok ? p2(d.getDate())+'/'+p2(d.getMonth()+1)+'/'+d.getFullYear() : '',
       'Hora': ok ? p2(d.getHours())+':'+p2(d.getMinutes()) : '',
       'GPS': x.gps||'',
-      'Correlativo': x.salto ? textoSalto(x.salto) : ''
+      'Correlativo': x.salto ? textoSalto(x.salto) : (x.sinNum ? textoSinNum(x.sinNum) : '')
     };
   });
   const ws = XLSX.utils.json_to_sheet(datos, {header:cols});
