@@ -58,6 +58,7 @@
 const API = 'https://script.google.com/macros/s/AKfycbyUvT67Ky2Mjsj69DlCXyGRxYFkoaQw5_qxvw5mivWVMx9t7P7JJlUF2MDnHr9wO9YdXw/exec';
 const ACCION = 'ingreso';       // ← este programa SOLO registra ingresos (descarga en planta)
 const COLA = 'cola_ingreso';
+const CLAVE_MANUAL = '123123';  // clave para registrar un ingreso escribiendo la placa a mano
 
 const $=id=>document.getElementById(id);
 const lector=new Html5Qrcode("reader");
@@ -72,7 +73,15 @@ $('btnEsc').onclick=()=>{
 };
 $('btnDet').onclick=detener;
 function detener(){lector.stop().then(()=>{$('btnDet').classList.add('oculto');$('btnEsc').classList.remove('oculto');}).catch(()=>{});}
-function registrarManual(){const p=$('manual').value.trim();if(p){enviar(p);$('manual').value='';}}
+// El ingreso manual (sin QR) pide clave cada vez. Es una clave de cliente (disuasiva, igual que la del portal).
+function registrarManual(){
+  const p=$('manual').value.trim();
+  if(!p){mostrar(false,'Escribe la placa.');return;}
+  const clave=prompt('Ingreso manual: escribe la clave para continuar');
+  if(clave===null) return;                                  // canceló
+  if(clave.trim()!==CLAVE_MANUAL){mostrar(false,'Clave incorrecta. No se registró el ingreso.');return;}
+  enviar(p);$('manual').value='';
+}
 
 function leerQR(texto){
   try{ const d=JSON.parse(texto); if(d&&d.placa) return String(d.placa).trim().toUpperCase(); }catch(e){}

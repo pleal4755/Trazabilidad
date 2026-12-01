@@ -207,6 +207,11 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       <button class="btn prim" onclick="cargarMapa()">Actualizar</button>
       <button class="btn" onclick="centrarMapa()">Centrar</button>
       <button class="btn" id="btnTodos" onclick="toggleTodos()">Ver GPS de la descarga</button>
+      <span>Color de descarga:
+        <select id="filtroMapaColor" onchange="cambiarColorMapa()">
+          <option value="">Todos</option>
+        </select>
+      </span>
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
         <input type="checkbox" id="autoMapa" checked> auto cada 20s
       </label>
@@ -215,7 +220,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     <div class="leyenda noprint">
       <span><i class="mk mk-truck">🚚</i> En ruta</span>
       <span><i class="mk mk-cust">🛡️</i> Custodio</span>
-      <span><i class="dotleg"></i> Otro equipo (al ver todos)</span>
+      <span><i class="dotleg"></i> GPS de la descarga fuera de ruta (con el color de su asignación)</span>
     </div>
     <div id="mapa"></div>
     <div id="mapaSin"></div>
@@ -535,16 +540,49 @@ function popupHtml(u){
     (u.fecha?('<span style="color:#5f6b66">'+u.fecha+'</span> '+edadHtml):'');
 }
 
+// ── Filtro por color de descarga (asignación de producto) ──
+// El color de cada placa sale de las etiquetas QR generadas (`lista_qr`). Se aplica a los camiones
+// en ruta y a los GPS de la descarga; los custodios se muestran siempre.
+let _colorPorPlaca = {};
+const placaKey = p=>String(p||'').trim().toUpperCase();
+function colorCanon(c){                       // 'ROSADO' → 'Rosado' (nombre de PALETA_COLORES), '' si no es un color conocido
+  const k = String(c||'').trim().toLowerCase();
+  return Object.keys(PALETA_COLORES).find(n=>n.toLowerCase()===k) || '';
+}
+function colorDePlaca(placa, colorPropio){ return colorCanon(colorPropio) || _colorPorPlaca[placaKey(placa)] || ''; }
+function pasaColorMapa(color){
+  const f = $('filtroMapaColor').value;
+  if(!f) return true;
+  return f===SIN_COLOR ? !color : color===f;
+}
+async function cargarColoresMapa(){
+  try{
+    const q = await fetch(API+'?accion=lista_qr').then(x=>x.json());
+    if(!q.ok) return;
+    const m = {};
+    (q.lista||[]).forEach(x=>{ m[placaKey(x.placa)] = colorCanon(x.color); });
+    _colorPorPlaca = m;
+  }catch(e){ /* sin esto el filtro solo usa el color propio de cada unidad */ }
+  const sel = $('filtroMapaColor'), previo = sel.value;
+  const orden = Object.keys(PALETA_COLORES);
+  const hay = orden.filter(c=>Object.values(_colorPorPlaca).indexOf(c)>=0);
+  sel.innerHTML = '<option value="">Todos</option>' + hay.map(c=>'<option value="'+c+'">'+c+'</option>').join('') +
+    '<option value="'+SIN_COLOR+'">Sin color</option>';
+  sel.value = (previo && [...sel.options].some(o=>o.value===previo)) ? previo : '';
+}
+function cambiarColorMapa(){ _vistaFijada = false; cargarMapa(); }  // recentra en lo que queda filtrado
+
 async function cargarMapa(){
   initMapa();
   setTimeout(()=>_map.invalidateSize(),120); // por si el tab estaba oculto
   $('estadoMapa').textContent = 'cargando…';
   try{
-    const r = await fetch(API+'?accion=posiciones').then(x=>x.json());
+    const [r] = await Promise.all([ fetch(API+'?accion=posiciones').then(x=>x.json()), cargarColoresMapa() ]);
     if(!r.ok) throw new Error(r.msg||'respuesta inválida');
-    pintarMapa(r.unidades||[], r.custodios||[], r.sin_posicion||[]);
-    const nc = (r.custodios||[]).length;
-    $('estadoMapa').textContent = (r.unidades||[]).length+' en ruta'+(nc?(' · '+nc+' custodios'):'')+
+    const nTotal = (r.unidades||[]).length;
+    const nVistas = pintarMapa(r.unidades||[], r.custodios||[], r.sin_posicion||[]);
+    const nc = (r.custodios||[]).length, fc = $('filtroMapaColor').value;
+    $('estadoMapa').textContent = (fc ? nVistas+' de '+nTotal : nTotal)+' en ruta'+(fc?(' · '+(fc===SIN_COLOR?'sin color':fc)):'')+(nc?(' · '+nc+' custodios'):'')+
       ' · '+new Date().toLocaleTimeString('es-GT',{hour:'2-digit',minute:'2-digit'});
     if(_verTodos) cargarTodos(true); // refresca la capa de fondo si está activa
   }catch(e){
@@ -556,11 +594,13 @@ function pintarMapa(unidades, custodios, sin){
   limpiarMarkers();
   _codigosShown = {};
   const pts=[];
+  let vistas = 0;
   unidades.forEach(u=>{
+    if(u.codigo) _codigosShown[String(u.codigo).toUpperCase()] = 1;   // también las filtradas: no deben salir como punto de fondo
+    if(!pasaColorMapa(colorDePlaca(u.placa, u.color))) return;
     const m = L.marker([u.lat,u.lng],{icon:ICONO_CAMION}).addTo(_map);
     m.bindPopup(popupHtml(u));
-    _markers.push(m); pts.push([u.lat,u.lng]);
-    if(u.codigo) _codigosShown[String(u.codigo).toUpperCase()] = 1;
+    _markers.push(m); pts.push([u.lat,u.lng]); vistas++;
   });
   custodios.forEach(c=>{
     const m = L.marker([c.lat,c.lng],{icon:ICONO_CUSTODIO}).addTo(_map);
@@ -574,8 +614,9 @@ function pintarMapa(unidades, custodios, sin){
   }
 
   $('mapaSin').innerHTML = (sin&&sin.length)
-    ? sin.map(s=>'<span class="pill"><b>'+s.placa+'</b> · '+s.motivo+'</span>').join('')
+    ? sin.filter(s=>pasaColorMapa(colorDePlaca(s.placa))).map(s=>'<span class="pill"><b>'+s.placa+'</b> · '+s.motivo+'</span>').join('')
     : '';
+  return vistas;
 }
 
 // ── Capa: GPS de la descarga que no están en ruta (puntos grises de fondo) ──
@@ -596,16 +637,19 @@ async function cargarTodos(silencioso){
       fetch(API+'?accion=lista_gps').then(x=>x.json())
     ]);
     if(!r.ok || !g.ok) throw new Error();
-    const codDescarga = {};
-    (g.lista||[]).forEach(x=>{ const c=String(x.gps||'').trim().toUpperCase(); if(c) codDescarga[c]=true; });
+    const codDescarga = {};   // código GPS → placa a la que está asignado
+    (g.lista||[]).forEach(x=>{ const c=String(x.gps||'').trim().toUpperCase(); if(c && !codDescarga[c]) codDescarga[c]=placaKey(x.placa); });
     limpiarTodos();
     let n = 0;
     (r.equipos||[]).forEach(eq=>{
       const cod = String(eq.codigo||'').trim().toUpperCase();
-      if(!cod || !codDescarga[cod]) return;          // fuera de la descarga
+      if(!cod || !(cod in codDescarga)) return;      // fuera de la descarga
+      const color = colorDePlaca(codDescarga[cod]);
+      if(!pasaColorMapa(color)) return;              // otro color de descarga
       n++;
       if(_codigosShown[cod]) return; // no duplicar los grandes
-      const m = L.circleMarker([eq.lat,eq.lng],{radius:5,color:'#fff',weight:1.5,fillColor:'#7a8a84',fillOpacity:.9}).addTo(_map);
+      // Punto del color de la asignación (gris si no tiene color)
+      const m = L.circleMarker([eq.lat,eq.lng],{radius:5,color:color?'#444':'#fff',weight:1.5,fillColor:color?PALETA_COLORES[color]:'#7a8a84',fillOpacity:.9}).addTo(_map);
       m.bindPopup(popupHtml(eq));
       _todosMarkers.push(m);
     });
