@@ -206,7 +206,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     <div class="controls noprint">
       <button class="btn prim" onclick="cargarMapa()">Actualizar</button>
       <button class="btn" onclick="centrarMapa()">Centrar</button>
-      <button class="btn" id="btnTodos" onclick="toggleTodos()">Ver todos los equipos</button>
+      <button class="btn" id="btnTodos" onclick="toggleTodos()">Ver GPS de la descarga</button>
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
         <input type="checkbox" id="autoMapa" checked> auto cada 20s
       </label>
@@ -578,30 +578,41 @@ function pintarMapa(unidades, custodios, sin){
     : '';
 }
 
-// ── Capa: TODOS los equipos de la plataforma (puntos grises de fondo) ──
+// ── Capa: GPS de la descarga que no están en ruta (puntos grises de fondo) ──
 function toggleTodos(){
   _verTodos = !_verTodos;
   $('btnTodos').classList.toggle('prim', _verTodos);
-  $('btnTodos').textContent = _verTodos ? 'Ocultar los demás' : 'Ver todos los equipos';
+  $('btnTodos').textContent = _verTodos ? 'Ocultar los demás' : 'Ver GPS de la descarga';
   if(_verTodos) cargarTodos(false); else limpiarTodos();
 }
+// Muestra solo los GPS asignados a unidades de la descarga en curso (pestaña GPS / hoja `gps`,
+// que se vacía en cada reinicio), no todos los equipos de la plataforma.
 async function cargarTodos(silencioso){
   initMapa();
-  if(!silencioso) $('estadoMapa').textContent = 'cargando todos los equipos…';
+  if(!silencioso) $('estadoMapa').textContent = 'cargando los GPS de la descarga…';
   try{
-    const r = await fetch(API+'?accion=todas').then(x=>x.json());
-    if(!r.ok) throw new Error();
+    const [r, g] = await Promise.all([
+      fetch(API+'?accion=todas').then(x=>x.json()),
+      fetch(API+'?accion=lista_gps').then(x=>x.json())
+    ]);
+    if(!r.ok || !g.ok) throw new Error();
+    const codDescarga = {};
+    (g.lista||[]).forEach(x=>{ const c=String(x.gps||'').trim().toUpperCase(); if(c) codDescarga[c]=true; });
     limpiarTodos();
+    let n = 0;
     (r.equipos||[]).forEach(eq=>{
-      if(eq.codigo && _codigosShown[String(eq.codigo).toUpperCase()]) return; // no duplicar los grandes
+      const cod = String(eq.codigo||'').trim().toUpperCase();
+      if(!cod || !codDescarga[cod]) return;          // fuera de la descarga
+      n++;
+      if(_codigosShown[cod]) return; // no duplicar los grandes
       const m = L.circleMarker([eq.lat,eq.lng],{radius:5,color:'#fff',weight:1.5,fillColor:'#7a8a84',fillOpacity:.9}).addTo(_map);
       m.bindPopup(popupHtml(eq));
       _todosMarkers.push(m);
     });
-    if(!silencioso) $('estadoMapa').textContent = (r.total||0)+' equipos en la plataforma · '+
+    if(!silencioso) $('estadoMapa').textContent = n+' GPS de la descarga con posición · '+
       new Date().toLocaleTimeString('es-GT',{hour:'2-digit',minute:'2-digit'});
   }catch(e){
-    if(!silencioso) $('estadoMapa').textContent = 'no se pudo cargar el listado completo';
+    if(!silencioso) $('estadoMapa').textContent = 'no se pudo cargar los GPS de la descarga';
   }
 }
 
