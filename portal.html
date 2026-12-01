@@ -275,7 +275,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         <button class="btn" onclick="imprimirListado()">Imprimir listado</button>
       </div>
 
-      <p style="color:var(--muted);font-size:.9rem;margin-top:22px">Pega un listado, una unidad por línea, separado por coma: <b>placa, color, unidad, tipo</b> (tipo: <b>GONDOLA</b> o <b>PITUFO</b>). También puedes pegar directo desde Excel (cuatro columnas). El GPS se asigna aparte, en la pestaña GPS.</p>
+      <p style="color:var(--muted);font-size:.9rem;margin-top:22px">Pega un listado, una unidad por línea, separado por coma: <b>placa, color, unidad, tipo</b> (color: uno de la paleta; unidad: solo número; tipo: <b>GONDOLA</b> o <b>PITUFO</b>). Las líneas con datos inválidos se rechazan y se avisa cuáles. También puedes pegar directo desde Excel (cuatro columnas). El GPS se asigna aparte, en la pestaña GPS.</p>
       <textarea id="lista" class="qrtext" placeholder="P-123ABC, Rojo, 07, GONDOLA&#10;C-456DEF, Azul, 12, PITUFO&#10;P-789GHI, Blanco, 03, GONDOLA"></textarea>
       <div class="controls" style="margin-top:12px">
         <span>Tamaño: <input type="number" id="tam" min="120" max="320" step="10" value="180"> px</span>
@@ -860,17 +860,25 @@ function generarLista(){
   if(!lineas.length){ avisoQR('Pega al menos una unidad.', true); return; }
 
   const TIPOS_VALIDOS = ['GONDOLA', 'PITUFO'];
+  const sinTilde = s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+  const nombreColor = c=>Object.keys(PALETA_COLORES).find(n=>sinTilde(n)===sinTilde(c)) || '';  // 'cafe' → 'Café'
   let ok=0; const errores=[]; const generados=[];
   lineas.forEach((linea, i)=>{
     const p = linea.split(/[,\t;]/).map(s=>s.trim());
     const placa  = (p[0]||'').toUpperCase();
-    const color  = p[1]||'';
+    const colorTxt = p[1]||'';
     const unidad = p[2]||'';
     const tipo   = (p[3]||'').toUpperCase();
     if(!placa){ errores.push('Línea '+(i+1)+': sin placa'); return; }
+    if(colorTxt && !nombreColor(colorTxt)){ errores.push('Línea '+(i+1)+' ('+placa+'): color "'+colorTxt+'" no es de la paleta ('+Object.keys(PALETA_COLORES).join(', ')+')'); return; }
+    const color = nombreColor(colorTxt).toUpperCase();   // se guarda como ROSADO, VERDE, CAFÉ…
+    if(unidad && !/^\d+$/.test(unidad)){ errores.push('Línea '+(i+1)+' ('+placa+'): la unidad debe ser un número, no "'+unidad+'"'); return; }
     if(!tipo || !TIPOS_VALIDOS.includes(tipo)){ errores.push('Línea '+(i+1)+' ('+placa+'): tipo debe ser GONDOLA o PITUFO'); return; }
 
-    const contenido = JSON.stringify({ placa, color, unidad, tipo });
+    // El generador de QR embebido falla con caracteres no ASCII (ej. "CAFÉ"): se escriben como \uXXXX;
+    // JSON.parse en carga.html los devuelve tal cual.
+    const contenido = JSON.stringify({ placa, color, unidad, tipo })
+      .replace(/[\u0080-￿]/g, c=>'\\u'+('0000'+c.charCodeAt(0).toString(16)).slice(-4));
     const q = document.createElement('div');
     try { new QRCode(q, { text: contenido, width: tam, height: tam, correctLevel: QRCode.CorrectLevel.M }); }
     catch(e){ errores.push('Línea '+(i+1)+' ('+placa+'): '+e); return; }
