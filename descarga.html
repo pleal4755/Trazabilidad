@@ -31,6 +31,14 @@
   .barra b{font-family:"Space Grotesk",sans-serif;font-size:1.5rem;color:var(--ink)}
   #pend{color:#993c1d}
   .oculto{display:none}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+  .modal.oculto{display:none}
+  .modalbox{background:#fff;border-radius:16px;padding:22px;width:100%;max-width:340px}
+  .modalbox h2{font-family:"Space Grotesk",sans-serif;font-size:1.15rem;margin:0 0 4px}
+  .modalbox p{margin:0 0 14px;color:var(--muted);font-size:.9rem}
+  #claveErr{color:#a32d2d;font-size:.88rem;min-height:1.2em;margin-top:8px}
+  .modalbox .fila{margin-top:6px}
+  .modalbox .fila .btn{flex:1;margin-top:0}
   button:focus-visible{outline:3px solid var(--accent-deep);outline-offset:2px}
 </style>
 </head>
@@ -52,6 +60,20 @@
     <div id="res">Apunta la cámara al QR de la placa.</div>
     <div class="barra"><span>En ruta ahora: <b id="enRuta">—</b></span><span id="pend"></span></div>
     <button class="btn sec" onclick="sincronizar()">Sincronizar pendientes</button>
+  </div>
+
+  <!-- Clave del ingreso manual: campo oculto (•••) para poder escribirla frente a otra persona -->
+  <div id="claveModal" class="modal oculto" role="dialog" aria-modal="true" aria-labelledby="claveTit">
+    <div class="modalbox">
+      <h2 id="claveTit">Ingreso manual</h2>
+      <p>Escribe la clave para continuar.</p>
+      <input id="claveInput" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Clave">
+      <div id="claveErr" role="alert"></div>
+      <div class="fila">
+        <button type="button" class="btn sec" id="claveCancel">Cancelar</button>
+        <button type="button" class="btn" id="claveOk">Continuar</button>
+      </div>
+    </div>
   </div>
 
 <script>
@@ -77,11 +99,23 @@ function detener(){lector.stop().then(()=>{$('btnDet').classList.add('oculto');$
 function registrarManual(){
   const p=$('manual').value.trim();
   if(!p){mostrar(false,'Escribe la placa.');return;}
-  const clave=prompt('Ingreso manual: escribe la clave para continuar');
-  if(clave===null) return;                                  // canceló
-  if(clave.trim()!==CLAVE_MANUAL){mostrar(false,'Clave incorrecta. No se registró el ingreso.');return;}
-  enviar(p);$('manual').value='';
+  pedirClave(()=>{enviar(p);$('manual').value='';});
 }
+// Ventana de clave con campo oculto. Si es incorrecta se avisa y se puede reintentar; Cancelar/Esc la cierra sin registrar.
+let _claveCb=null;
+function pedirClave(cb){
+  _claveCb=cb; $('claveInput').value=''; $('claveErr').textContent='';
+  $('claveModal').classList.remove('oculto');
+  setTimeout(()=>$('claveInput').focus(),50);
+}
+function cerrarClave(){ $('claveModal').classList.add('oculto'); $('claveInput').value=''; _claveCb=null; }
+function confirmarClave(){
+  if($('claveInput').value.trim()===CLAVE_MANUAL){ const cb=_claveCb; cerrarClave(); if(cb) cb(); }
+  else { $('claveErr').textContent='Clave incorrecta.'; $('claveInput').value=''; $('claveInput').focus(); }
+}
+$('claveOk').onclick=confirmarClave;
+$('claveCancel').onclick=cerrarClave;
+$('claveInput').addEventListener('keydown',e=>{ if(e.key==='Enter'){e.preventDefault();confirmarClave();} else if(e.key==='Escape') cerrarClave(); });
 
 function leerQR(texto){
   try{ const d=JSON.parse(texto); if(d&&d.placa) return String(d.placa).trim().toUpperCase(); }catch(e){}
