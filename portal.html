@@ -36,7 +36,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
   @media (prefers-reduced-motion:no-preference){ .dot{animation:pulse 2s ease-in-out infinite} }
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 
-  .tabs{display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px;width:fit-content;margin-bottom:18px}
+  .tabs{display:flex;flex-wrap:wrap;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:4px;width:fit-content;margin-bottom:18px}
   .tabs button{font-family:inherit;font-size:.9rem;border:0;background:transparent;color:var(--muted);padding:9px 18px;border-radius:9px;cursor:pointer}
   .tabs button.activo{background:var(--brand);color:#fff;font-weight:500}
   .tabs button:focus-visible{outline:2px solid var(--brand-deep);outline-offset:2px}
@@ -120,6 +120,28 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
   .ticketchip.clara{color:#18211d}
 
   .oculto{display:none}
+  /* Ventanas de acción (corregir ticket, justificar, registrar unidad) */
+  .modalfondo{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px;z-index:900}
+  .modalfondo.oculto{display:none}
+  .modalcaja{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:420px;max-height:92vh;overflow:auto}
+  .modalcaja h3{font-family:"Space Grotesk",sans-serif;margin:0 0 2px;font-size:1.1rem}
+  .modalcaja .sub{margin:0 0 6px;color:var(--muted);font-size:.85rem}
+  .modalcaja label{display:block;font-size:.78rem;color:var(--muted);margin:10px 0 4px}
+  .modalcaja input,.modalcaja select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:.92rem}
+  .modalcaja .chk{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:.9rem;color:var(--ink)}
+  .modalcaja .chk input{width:auto}
+  .accTarjeta{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px}
+  .accTarjeta h3{font-family:"Space Grotesk",sans-serif;margin:0 0 2px;font-size:1.05rem}
+  .accEstado{display:inline-block;font-size:.78rem;font-weight:600;padding:2px 9px;border-radius:99px;margin-left:8px;vertical-align:middle}
+  .accEstado.on{background:#e1f1ea;color:var(--brand-deep)}
+  .accEstado.off{background:#fcebeb;color:#a32d2d}
+  .accInfo{color:var(--muted);font-size:.85rem;margin:4px 0 10px}
+  #maErr{color:var(--alert);font-size:.85rem;min-height:1.2em;margin-top:10px}
+  .macts{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+  .lnk{font:inherit;font-size:.74rem;border:1px solid currentColor;background:transparent;color:inherit;border-radius:6px;padding:1px 7px;margin-left:8px;cursor:pointer;opacity:.9}
+  .lnk:hover{opacity:1;background:rgba(0,0,0,.06)}
+  #vistaIng .salto.gris{background:#eef0ee;border-left-color:#9aa5a0;color:#5f6b66;font-weight:500}
+  .tagmanual{font-family:Inter,sans-serif;font-size:.66rem;font-weight:600;color:#7a4a08;background:var(--amber-soft);border-radius:4px;padding:1px 6px;margin-left:4px}
   @media (max-width:620px){
     .stats{grid-template-columns:1fr 1fr}
     .row{grid-template-columns:1fr 1fr;row-gap:4px}
@@ -172,6 +194,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     <button id="tabIng" onclick="verTab('ingresadas')">Ingresadas</button>
     <button id="tabQR" onclick="verTab('qr')">Etiquetas QR</button>
     <button id="tabGps" onclick="verTab('gps')">GPS</button>
+    <button id="tabAcc" onclick="verTab('accesos')">Accesos</button>
   </div>
 
   <!-- ───── Vista: camiones en ruta ───── -->
@@ -250,6 +273,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       </span>
       <button class="btn prim" onclick="cargarIngresadas()">Actualizar</button>
       <button class="btn" onclick="exportarIngresadasExcel()">Bajar a Excel</button>
+      <button class="btn" onclick="abrirRegistroManual()" title="Para una unidad que sí entregó pero no se escaneó en muelle">Registrar unidad sin escaneo</button>
       <span id="ingCount" style="color:var(--muted);font-size:.85rem"></span>
     </div>
     <div class="panel">
@@ -286,6 +310,13 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       <div id="qrAviso" style="margin-top:10px;font-size:.85rem;color:var(--muted)"></div>
     </div>
     <div id="qrGrid"></div>
+  </section>
+
+  <!-- ───── Vista: claves de acceso a Carga y Descarga ───── -->
+  <section id="vistaAcc" class="oculto noprint">
+    <p style="color:var(--muted);font-size:.9rem;margin-top:0">Claves que piden las pantallas de <b>Carga</b> (muelle) y <b>Descarga</b> (planta) para poder usarse. El servidor las exige en cada registro: al cambiar una clave, los celulares que tenían la anterior la vuelven a pedir en su siguiente envío (el registro queda guardado y se manda al ingresar la nueva). Una pantalla sin clave queda abierta para cualquiera con el enlace.</p>
+    <div id="accCuerpo"><div class="estado">Cargando…</div></div>
+    <p style="color:var(--muted);font-size:.8rem">Cambiar o quitar una clave pide tu nombre y la <b>clave de edición</b>. Si la pierdes, ejecuta <code>quitarAccesos()</code> desde el editor de Apps Script y fija las claves de nuevo desde aquí.</p>
   </section>
 
   <!-- ───── Vista: asignación de GPS ───── -->
@@ -373,14 +404,17 @@ function verTab(t){
   $('vistaIng').classList.toggle('oculto', t!=='ingresadas');
   $('vistaQR').classList.toggle('oculto', t!=='qr');
   $('vistaGps').classList.toggle('oculto', t!=='gps');
+  $('vistaAcc').classList.toggle('oculto', t!=='accesos');
   $('tabRuta').classList.toggle('activo', t==='ruta');
   $('tabMapa').classList.toggle('activo', t==='mapa');
   $('tabIng').classList.toggle('activo', t==='ingresadas');
   $('tabQR').classList.toggle('activo', t==='qr');
   $('tabGps').classList.toggle('activo', t==='gps');
+  $('tabAcc').classList.toggle('activo', t==='accesos');
   if(t==='mapa'){ _vistaFijada = false; cargarMapa(); }
   if(t==='gps'){ cargarGps(); cargarCustodios(); }
   if(t==='ingresadas') cargarIngresadas();
+  if(t==='accesos') cargarAccesos();
   if(t==='qr') cargarConfigColores();
 }
 
@@ -454,7 +488,8 @@ function pintarRuta(unidades, umbral){
   const ahora = Date.now();
   const filas = unidades.map(u=>{
     const min = Math.max(0, Math.round((ahora - new Date(u.ts_salida).getTime())/60000));
-    return {placa:u.placa, salida:u.ts_salida, min, gps:u.gps||'', unidad:u.unidad||'', color:u.color||'',
+    if(u.id) _viajes[u.id] = u;   // para "corregir ticket"
+    return {id:u.id||'', placa:u.placa, salida:u.ts_salida, min, gps:u.gps||'', unidad:u.unidad||'', color:u.color||'',
              ticket_numero:u.ticket_numero||'', ticket_color:u.ticket_color||'', tipo:u.tipo||''};
   }).sort((a,b)=>b.min-a.min); // más demorados arriba
 
@@ -478,8 +513,9 @@ function pintarRuta(unidades, umbral){
     const sub = [f.unidad?('Unidad '+f.unidad):'', f.color, f.tipo].filter(Boolean).join(' · ');
     const gpschip = f.gps ? ('<span class="gpschip">GPS '+f.gps+'</span>') : '<span class="gpschip vacio">sin GPS</span>';
     const tkchip = ticketChipHtml(f.ticket_numero, f.ticket_color);
+    const editar = f.id ? '<button class="lnk" style="color:var(--muted)" title="Corregir el ticket de esta unidad" onclick="abrirCorregir(\''+escHtml(f.id)+'\')">✎</button>' : '';
     return `<div class="row">
-      <span class="placa mono">${f.placa}${sub?('<br><span class="subinfo">'+sub+'</span>'):''}<br>${gpschip}${tkchip}</span>
+      <span class="placa mono">${f.placa}${sub?('<br><span class="subinfo">'+sub+'</span>'):''}<br>${gpschip}${tkchip}${editar}</span>
       <span class="mono" style="color:var(--muted)">${fmtHora(f.salida)}</span>
       <span>
         <span class="dur">${fmtDur(f.min)}</span>
@@ -544,7 +580,14 @@ function popupHtml(u){
 // El color de cada placa sale de las etiquetas QR generadas (`lista_qr`). Se aplica a los camiones
 // en ruta y a los GPS de la descarga; los custodios se muestran siempre.
 let _colorPorPlaca = {};
-const placaKey = p=>String(p||'').trim().toUpperCase();
+// Misma normalización que el servidor: C_406CCF, "c 406 ccf" y C406CCF → C-406CCF
+function normPlaca(s){
+  let p = String(s||'').trim().toUpperCase().replace(/[\s_.‐-―−]+/g,'-').replace(/-{2,}/g,'-').replace(/^-+|-+$/g,'');
+  const c = p.replace(/[^A-Z0-9]/g,'');
+  if(/^[A-Z]\d{3}[A-Z]{3}$/.test(c)) p = c.charAt(0)+'-'+c.slice(1);
+  return p;
+}
+const placaKey = p=>normPlaca(p);
 function colorCanon(c){                       // 'ROSADO' → 'Rosado' (nombre de PALETA_COLORES), '' si no es un color conocido
   const k = String(c||'').trim().toLowerCase();
   return Object.keys(PALETA_COLORES).find(n=>n.toLowerCase()===k) || '';
@@ -662,13 +705,17 @@ async function cargarTodos(silencioso){
 
 // ── Pestaña Ingresadas (descargadas) ──
 let ingresadasCache = [];
+const _viajes = {};     // id_viaje → fila (de en ruta e ingresadas), para abrir las ventanas de acción por id
+let justifCache = [];   // justificaciones de la descarga en curso: [{color, numero, motivo, usuario, ts}]
 let enRutaCache = null; // unidades EN_RUTA, para validar los saltos del correlativo (null = no disponible)
 function cargarIngresadas(){
   // Si falla la lectura de "en ruta", igual se muestran las ingresadas (sin validar los saltos)
   const rutaP = fetch(API + '?accion=en_ruta').then(r=>r.json()).then(r=> r.ok ? (r.unidades||[]) : null).catch(()=>null);
+  // Justificaciones de pendientes (compartidas); si no se pueden leer, simplemente no se aplican
+  const jusP  = fetch(API + '?accion=lista_justificaciones').then(r=>r.json()).then(r=> r.ok ? (r.lista||[]) : []).catch(()=>[]);
   const ingP  = fetch(API + '?accion=ingresadas').then(r=>r.json());
-  Promise.all([ingP, rutaP])
-    .then(([r, ruta])=>{ if(r.ok){ ingresadasCache = r.lista||[]; enRutaCache = ruta; poblarColoresIng(); pintarIngresadas(); }
+  Promise.all([ingP, rutaP, jusP])
+    .then(([r, ruta, jus])=>{ if(r.ok){ ingresadasCache = r.lista||[]; enRutaCache = ruta; justifCache = jus; ingresadasCache.forEach(x=>{ if(x.id) _viajes[x.id]=x; }); poblarColoresIng(); pintarIngresadas(); }
                else $('cuerpoIng').innerHTML='<div class="estado err">No se pudo cargar.</div>'; })
     .catch(()=>{ $('cuerpoIng').innerHTML='<div class="estado err">Error de conexión.</div>'; });
 }
@@ -705,18 +752,25 @@ function marcarSaltosTicket(filas){
     else (sinNum[c] = sinNum[c] || []).push(f);
   });
   const candidatos = {}; // color -> números faltantes que NO vienen en ruta (a quién podría corresponder una unidad sin número)
+  // Justificaciones (compartidas, de la hoja `justificaciones`): color en minúsculas -> { número: motivo }
+  const just = {};
+  (Array.isArray(justifCache) ? justifCache : []).forEach(j=>{ (just[String(j.color||'').toLowerCase()] = just[String(j.color||'').toLowerCase()] || {})[j.numero] = j.motivo || ''; });
   Object.entries(grupos).forEach(([color,g])=>{
     g.sort((a,b)=>a._n-b._n);
+    const jc = just[color.toLowerCase()] || {};
     for(let i=1;i<g.length;i++){
       if(g[i]._n - g[i-1]._n > 1){
-        const enRuta = [], sinUbicar = [];
+        const enRuta = [], sinUbicar = [], pendientes = [], justificados = [];
         for(let m=g[i-1]._n+1; m<g[i]._n; m++){
+          if(jc[m]!==undefined){ justificados.push({n:m, motivo:jc[m]}); continue; }   // dado por explicado: ya no es pendiente
+          pendientes.push(m);
           const placa = (ruta[color]||{})[m];
           if(placa) enRuta.push({n:m, placa}); else sinUbicar.push(m);
         }
         (candidatos[color] = candidatos[color] || []).push(...sinUbicar);
-        g[i].salto = { desde:g[i-1]._n+1, hasta:g[i]._n-1, enRuta, sinUbicar: validado ? sinUbicar : [], validado,
-                       sinNumero: (sinNum[color]||[]).map(u=>u.placa) };
+        g[i].salto = { desde:g[i-1]._n+1, hasta:g[i]._n-1, pendientes, justificados, enRuta,
+                       sinUbicar: validado ? sinUbicar : [], validado, resuelto: !pendientes.length,
+                       sinNumero: (sinNum[color]||[]).map(u=>u.placa), color };
       }
     }
   });
@@ -737,7 +791,8 @@ function listaNum(arr){
 }
 // Texto del salto: "Pendientes: 4 al 6 · Todas en ruta" / "… · En ruta, excepto 4 y 6"
 function textoSalto(s){
-  const todos = []; for(let m=s.desde;m<=s.hasta;m++) todos.push(m);
+  if(s.resuelto) return textoJustificado(s);
+  const todos = s.pendientes;   // los justificados ya no cuentan como pendientes
   const uno = todos.length===1;
   let t = (uno?'Pendiente: ':'Pendientes: ')+listaNum(todos);
   if(!s.validado) t += ' · sin validar contra en ruta';
@@ -747,7 +802,14 @@ function textoSalto(s){
   // Si hay unidades de este color ingresadas sin número, probablemente explican el pendiente
   const sn = s.sinNumero||[];
   if(sn.length) t += ' · Sin número: '+sn.slice(0,3).join(', ')+(sn.length>3?' y '+(sn.length-3)+' más':'');
+  if(s.justificados.length) t += ' · Justificado: '+listaNum(s.justificados.map(j=>j.n));
   return t;
+}
+// Salto cuyos pendientes están todos justificados: "Justificado: 168 (Sin escaneo en muelle)"
+function textoJustificado(s){
+  const porMotivo = {};
+  s.justificados.forEach(j=>{ (porMotivo[j.motivo||'sin motivo'] = porMotivo[j.motivo||'sin motivo'] || []).push(j.n); });
+  return 'Justificado: ' + Object.entries(porMotivo).map(([m,ns])=>listaNum(ns)+' ('+m+')').join(' · ');
 }
 // Texto de una unidad ingresada sin número de ticket
 function textoSinNum(s){
@@ -768,7 +830,7 @@ function listaIngresadasVista(){
   const alarma = $('filtroIngAlarma').value;
   $('filtroIng').disabled = !!alarma;
   const filtro = alarma ? 'todas' : $('filtroIng').value;
-  if(alarma==='saltos') lista = lista.filter(x=>x.salto || x.sinNum);
+  if(alarma==='saltos') lista = lista.filter(x=>(x.salto && !x.salto.resuelto) || x.sinNum);
   else if(alarma==='rojos') lista = lista.filter(esAlarmaRoja);
   if(filtro==='hora'){
     const limite = Date.now() - 3600000;
@@ -791,12 +853,12 @@ function listaIngresadasVista(){
   return lista;
 }
 // Alarma roja: salto con pendientes que no vienen en ruta, o unidad ingresada sin número de ticket
-function esAlarmaRoja(x){ return !!(x.sinNum || (x.salto && x.salto.sinUbicar.length)); }
+function esAlarmaRoja(x){ return !!(x.sinNum || (x.salto && !x.salto.resuelto && x.salto.sinUbicar.length)); }
 function pintarIngresadas(){
   const lista = listaIngresadasVista();
-  const nSaltos = lista.filter(x=>x.salto).length;
+  const nSaltos = lista.filter(x=>x.salto && !x.salto.resuelto).length;   // los justificados ya no son alarma
   const nSinNum = lista.filter(x=>x.sinNum).length;
-  const nRojos = lista.filter(x=>x.salto && x.salto.sinUbicar.length).length;
+  const nRojos = lista.filter(x=>x.salto && !x.salto.resuelto && x.salto.sinUbicar.length).length;
   $('ingCount').textContent = lista.length + (lista.length===1?' unidad':' unidades') +
     (nSaltos ? ' · ⚠ '+nSaltos+(nSaltos===1?' salto':' saltos')+' en el correlativo' +
       (nRojos ? ' ('+nRojos+' con pendientes que no vienen en ruta)' : '') : '') +
@@ -814,16 +876,30 @@ function pintarIngresadas(){
     const tkchip = ticketChipHtml(x.ticket_numero, x.ticket_color) || '<span class="gpschip vacio">sin ticket</span>';
     let aviso = '';
     const rojo = esAlarmaRoja(x) ? ' rojo' : '';
-    if(x.salto){
-      const placas = x.salto.enRuta.map(e=>'N° '+e.n+': '+e.placa).join(' · ');
-      aviso = '<div class="salto'+rojo+'"'+(placas?' title="En ruta → '+placas+'"':'')+'>⚠ '+(x.ticket_color?x.ticket_color+' · ':'')+textoSalto(x.salto)+'</div>';
+    const col = escHtml(x.ticket_color||'');
+    const s = x.salto;
+    const alarma = !!((s && !s.resuelto) || x.sinNum);
+    if(s && s.resuelto){
+      // Todos sus pendientes están justificados: franja gris, sin alarma
+      aviso = '<div class="salto gris">✓ '+(x.ticket_color?col+' · ':'')+escHtml(textoJustificado(s))+
+        '<button class="lnk" data-c="'+col+'" data-n="'+s.justificados.map(j=>j.n).join(',')+'" onclick="abrirQuitarJust(this)">Quitar justificación</button></div>';
+    } else if(s){
+      const placas = s.enRuta.map(e=>'N° '+e.n+': '+e.placa).join(' · ');
+      // Si hay pendientes que no vienen en ruta se puede justificarlos o registrar la unidad que no se escaneó
+      const acciones = s.sinUbicar.length
+        ? '<button class="lnk" data-c="'+col+'" data-n="'+s.sinUbicar.join(',')+'" onclick="abrirJustificar(this)">Justificar</button>'+
+          '<button class="lnk" data-c="'+col+'" data-n="'+s.sinUbicar[0]+'" onclick="abrirRegistroManual(this)">Registrar unidad</button>'
+        : '';
+      aviso = '<div class="salto'+rojo+'"'+(placas?' title="En ruta → '+escHtml(placas)+'"':'')+'>⚠ '+(x.ticket_color?col+' · ':'')+escHtml(textoSalto(s))+acciones+'</div>';
     } else if(x.sinNum){
-      aviso = '<div class="salto rojo">⚠ '+(x.ticket_color?x.ticket_color+' · ':'')+textoSinNum(x.sinNum)+'</div>';
+      aviso = '<div class="salto rojo">⚠ '+(x.ticket_color?col+' · ':'')+escHtml(textoSinNum(x.sinNum))+
+        '<button class="lnk" onclick="abrirCorregir(\''+escHtml(x.id)+'\')">Corregir ticket</button></div>';
     }
-    return aviso + `<div class="row ing${(x.salto||x.sinNum)?' consalto'+rojo:''}">
-      <span class="placa mono">${x.placa}${x.tipo?('<br><span class="subinfo">'+x.tipo+'</span>'):''}</span>
+    const editar = x.id ? '<button class="lnk" title="Corregir el ticket de esta unidad" onclick="abrirCorregir(\''+escHtml(x.id)+'\')">✎</button>' : '';
+    return aviso + `<div class="row ing${alarma?' consalto'+rojo:''}">
+      <span class="placa mono">${x.placa}${x.manual?'<span class="tagmanual" title="Registrada a mano: no se escaneó en muelle">manual</span>':''}${x.tipo?('<br><span class="subinfo">'+x.tipo+'</span>'):''}</span>
       <span class="mono" style="color:var(--muted)">${x.unidad||'—'}</span>
-      <span>${tkchip}</span>
+      <span>${tkchip}${editar}</span>
       <span class="mono" style="color:var(--muted)">${fmtFechaHora(x.ts_ingreso)}</span>
       <span>${gps}</span>
     </div>`;
@@ -891,7 +967,7 @@ function generarLista(){
   let ok=0; const errores=[]; const generados=[];
   lineas.forEach((linea, i)=>{
     const p = linea.split(/[,\t;]/).map(s=>s.trim());
-    const placa  = (p[0]||'').toUpperCase();
+    const placa  = normPlaca(p[0]);
     const colorTxt = p[1]||'';
     const unidad = p[2]||'';
     const tipo   = (p[3]||'').toUpperCase();
@@ -976,7 +1052,7 @@ function pintarGps(lista){
 }
 function editarGps(placa, gps){ $('g_placa').value=placa; $('g_gps').value=gps; $('g_placa').focus(); }
 function guardarGps(){
-  const placa = $('g_placa').value.trim().toUpperCase();
+  const placa = normPlaca($('g_placa').value);
   const gps = $('g_gps').value.trim();
   if(!placa){ $('gpsAviso').textContent='Escribe la placa.'; $('gpsAviso').style.color='var(--alert)'; return; }
   fetch(API, { method:'POST', headers:{'Content-Type':'text/plain'},
@@ -996,7 +1072,7 @@ function guardarGpsLista(){
   const lineas = $('gpsLista').value.split('\n').map(l=>l.trim()).filter(Boolean);
   if(!lineas.length){ $('gpsListaAviso').textContent='Pega al menos una línea.'; $('gpsListaAviso').style.color='var(--alert)'; return; }
   const lista = [];
-  lineas.forEach(l=>{ const p=l.split(/[,\t;]/).map(s=>s.trim()); if(p[0]) lista.push({placa:p[0].toUpperCase(), gps:p[1]||''}); });
+  lineas.forEach(l=>{ const p=l.split(/[,\t;]/).map(s=>s.trim()); if(p[0]) lista.push({placa:normPlaca(p[0]), gps:p[1]||''}); });
   $('gpsListaAviso').textContent='Guardando…'; $('gpsListaAviso').style.color='var(--muted)';
   fetch(API, { method:'POST', headers:{'Content-Type':'text/plain'},
     body: JSON.stringify({ accion:'set_gps_lote', lista }) })
@@ -1090,6 +1166,196 @@ $('clavePortal').addEventListener('keydown', e=>{ if(e.key==='Enter') entrarPort
 
 // Si ya entró en esta sesión, no volver a pedir la clave
 if(yaEntro()){ abrirPortal(); } else { $('clavePortal').focus(); }
+
+// ═══ Ventanas de acción: corregir ticket, justificar pendientes, registrar unidad sin escaneo ═══
+// Escriben en la base a través del backend con la "clave de edición" (campo oculto); todo queda en la bitácora.
+function postAcc(obj){
+  return fetch(API,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(obj)}).then(r=>r.json());
+}
+function escHtml(s){
+  return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function opcionesColor(sel){
+  return '<option value="">— elige —</option>' + Object.keys(PALETA_COLORES).map(n=>
+    '<option value="'+n+'"'+(n===sel?' selected':'')+'>'+n+'</option>').join('');
+}
+function usuarioGuardado(){ try{ return localStorage.getItem('portalUsuario')||''; }catch(e){ return ''; } }
+function camposFirmaHtml(){
+  return '<label>Tu nombre</label><input id="maUsuario" value="'+escHtml(usuarioGuardado())+'" placeholder="Quién hace el cambio" autocomplete="off">'+
+         '<label>Clave de edición</label><input id="maClave" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">';
+}
+function leerFirma(){
+  const usuario = $('maUsuario').value.trim(), clave = $('maClave').value;
+  if(!usuario) return {error:'Escribe tu nombre.'};
+  if(!clave) return {error:'Escribe la clave de edición.'};
+  try{ localStorage.setItem('portalUsuario', usuario); }catch(e){}
+  return {usuario, clave};
+}
+function abrirModalAcc(titulo, sub, cuerpo, okTexto, onOk){
+  $('maTitulo').textContent = titulo; $('maSub').textContent = sub||'';
+  $('maCuerpo').innerHTML = cuerpo; $('maErr').textContent = '';
+  $('maOk').textContent = okTexto; $('maOk').disabled = false;
+  $('maOk').onclick = async ()=>{
+    $('maErr').textContent=''; $('maOk').disabled = true;
+    try{ const err = await onOk(); if(err) $('maErr').textContent = err; else cerrarModalAcc(); }
+    catch(e){ $('maErr').textContent = 'Error de conexión. Intenta de nuevo.'; }
+    $('maOk').disabled = false;
+  };
+  $('modalAcc').classList.remove('oculto');
+  const f = $('maCuerpo').querySelector('input:not([type=checkbox]),select');
+  if(f) setTimeout(()=>f.focus(),50);
+}
+function cerrarModalAcc(){ $('modalAcc').classList.add('oculto'); $('maCuerpo').innerHTML=''; $('maClave') && ($('maClave').value=''); }
+document.addEventListener('keydown', e=>{
+  const m = $('modalAcc'); if(!m || m.classList.contains('oculto')) return;   // la ventana está después del script en el HTML
+  if(e.key==='Escape') cerrarModalAcc();
+  else if(e.key==='Enter' && e.target.tagName==='INPUT' && e.target.type!=='checkbox'){ e.preventDefault(); $('maOk').click(); }
+});
+function refrescarTrasAccion(){ cargarIngresadas(); cargarRuta(); }
+
+// Cambiar número y/o color de ticket de una unidad (por id de viaje)
+function abrirCorregir(id){
+  const v = _viajes[id]; if(!v) return;
+  abrirModalAcc('Corregir ticket', 'Unidad '+v.placa+(v.unidad?' · '+v.unidad:''),
+    '<label>Número de ticket</label><input id="maNum" inputmode="numeric" value="'+escHtml(v.ticket_numero)+'" autocomplete="off">'+
+    '<label>Color de ticket</label><select id="maCol">'+opcionesColor(v.ticket_color)+'</select>'+
+    '<label>Motivo (opcional)</label><input id="maMotivo" placeholder="Ej. número mal digitado" autocomplete="off">'+camposFirmaHtml(),
+    'Guardar', async ()=>{
+      const num = $('maNum').value.trim(), col = $('maCol').value, f = leerFirma();
+      if(!/^\d+$/.test(num)) return 'Escribe el número de ticket (solo dígitos).';
+      if(!col) return 'Elige el color del ticket.';
+      if(f.error) return f.error;
+      if(num===String(v.ticket_numero||'') && col===(v.ticket_color||'')) return 'No cambió nada.';
+      const r = await postAcc({accion:'corregir_ticket', id, ticket_numero:num, ticket_color:col,
+                               motivo:$('maMotivo').value.trim(), usuario:f.usuario, clave:f.clave});
+      if(!r.ok) return r.msg || 'No se pudo guardar.';
+      refrescarTrasAccion(); return null;
+    });
+}
+
+// Dar por explicados números del correlativo (ej. unidad que no se escaneó en muelle): apaga la alarma
+function abrirJustificar(btn){
+  const color = btn.dataset.c, nums = btn.dataset.n.split(',').map(Number).filter(Boolean);
+  abrirModalAcc('Justificar pendientes', (color||'Sin color')+' · estos números dejan de contar como alarma',
+    '<label>Números que se dan por explicados</label>'+
+    nums.map(n=>'<label class="chk"><input type="checkbox" class="maN" value="'+n+'" checked> N° '+n+'</label>').join('')+
+    '<label>Motivo</label><input id="maMotivo" list="maMotivos" value="Sin escaneo en muelle" autocomplete="off">'+
+    '<datalist id="maMotivos"><option value="Sin escaneo en muelle"><option value="Ticket anulado"><option value="Ticket extraviado"></datalist>'+
+    camposFirmaHtml(),
+    'Justificar', async ()=>{
+      const sel = [...document.querySelectorAll('#maCuerpo .maN:checked')].map(c=>Number(c.value)), f = leerFirma();
+      if(!sel.length) return 'Marca al menos un número.';
+      if(f.error) return f.error;
+      const r = await postAcc({accion:'justificar', color, numeros:sel, motivo:$('maMotivo').value.trim(), usuario:f.usuario, clave:f.clave});
+      if(!r.ok) return r.msg || 'No se pudo guardar.';
+      refrescarTrasAccion(); return null;
+    });
+}
+// Volver a abrir la alarma de números justificados
+function abrirQuitarJust(btn){
+  const color = btn.dataset.c, nums = btn.dataset.n.split(',').map(Number).filter(Boolean);
+  abrirModalAcc('Quitar justificación', (color||'Sin color')+' · los números marcados vuelven a contar como pendientes',
+    nums.map(n=>'<label class="chk"><input type="checkbox" class="maN" value="'+n+'" checked> N° '+n+'</label>').join('')+camposFirmaHtml(),
+    'Quitar', async ()=>{
+      const sel = [...document.querySelectorAll('#maCuerpo .maN:checked')].map(c=>Number(c.value)), f = leerFirma();
+      if(!sel.length) return 'Marca al menos un número.';
+      if(f.error) return f.error;
+      for(const n of sel){
+        const r = await postAcc({accion:'quitar_justificacion', color, numero:n, usuario:f.usuario, clave:f.clave});
+        if(!r.ok) return r.msg || 'No se pudo quitar.';
+      }
+      refrescarTrasAccion(); return null;
+    });
+}
+
+// Registrar una unidad que SÍ entregó pero no se escaneó en muelle (planta no pudo recibirla)
+function abrirRegistroManual(btn){
+  const color = (btn && btn.dataset && btn.dataset.c) || '', num = (btn && btn.dataset && btn.dataset.n) || '';
+  abrirModalAcc('Registrar unidad sin escaneo', 'Solo si el camión sí entregó. Queda como "registro manual" y cuenta como recibida.',
+    '<label>Placa</label><input id="maPlaca" placeholder="Ej. C-466CCF" autocomplete="off">'+
+    '<label>Número de ticket</label><input id="maNum" inputmode="numeric" value="'+escHtml(num)+'" autocomplete="off">'+
+    '<label>Color de ticket</label><select id="maCol">'+opcionesColor(color)+'</select>'+
+    '<label>Unidad (opcional; si no, se toma del QR de la placa)</label><input id="maUni" inputmode="numeric" autocomplete="off">'+
+    '<label>Tipo (opcional)</label><select id="maTipo"><option value="">— del QR —</option><option>GONDOLA</option><option>PITUFO</option></select>'+
+    '<label>Fecha y hora de la descarga (vacío = ahora)</label><input id="maFecha" type="datetime-local">'+
+    '<label>Motivo (opcional)</label><input id="maMotivo" placeholder="Ej. confirmado con báscula" autocomplete="off">'+camposFirmaHtml(),
+    'Registrar', async ()=>{
+      const placa = normPlaca($('maPlaca').value), n = $('maNum').value.trim(), col = $('maCol').value, f = leerFirma();
+      if(!placa) return 'Escribe la placa.';
+      if(!/^\d+$/.test(n)) return 'Escribe el número de ticket (solo dígitos).';
+      if(!col) return 'Elige el color del ticket.';
+      const u = $('maUni').value.trim(); if(u && !/^\d+$/.test(u)) return 'La unidad debe ser un número.';
+      if(f.error) return f.error;
+      let fecha = ''; if($('maFecha').value){ const d = new Date($('maFecha').value); if(!isNaN(d)) fecha = d.toISOString(); }
+      const r = await postAcc({accion:'registro_manual', placa, ticket_numero:n, ticket_color:col, unidad:u, tipo:$('maTipo').value,
+                               fecha_ingreso:fecha, motivo:$('maMotivo').value.trim(), usuario:f.usuario, clave:f.clave});
+      if(!r.ok) return r.msg || 'No se pudo registrar.';
+      refrescarTrasAccion(); return null;
+    });
+}
+
+// ═══ Accesos: claves de las pantallas Carga y Descarga ═══
+const ROLES_ACC = [{rol:'carga', nombre:'Carga (muelle)'}, {rol:'descarga', nombre:'Descarga (planta)'}];
+let _accesos = null;
+function cargarAccesos(){
+  $('accCuerpo').innerHTML = '<div class="estado">Cargando…</div>';
+  fetch(API+'?accion=accesos').then(r=>r.json()).then(r=>{
+    if(!r.ok) throw new Error(r.msg||'sin datos');
+    _accesos = r; pintarAccesos();
+  }).catch(()=>{ $('accCuerpo').innerHTML = '<div class="estado err">No se pudo leer el estado de las claves. ¿Ya desplegaste la versión nueva del Apps Script?</div>'; });
+}
+function pintarAccesos(){
+  $('accCuerpo').innerHTML = ROLES_ACC.map(x=>{
+    const a = (_accesos && _accesos[x.rol]) || {};
+    let info = a.activa ? 'Protegida con clave.' : 'Sin clave: cualquiera con el enlace puede registrar.';
+    if(a.ts){ const d = new Date(a.ts); if(!isNaN(d)) info += ' Último cambio: '+fmtFechaHora(a.ts)+(a.por?' · '+escHtml(a.por):'')+'.'; }
+    return '<div class="accTarjeta"><h3>'+x.nombre+'<span class="accEstado '+(a.activa?'on':'off')+'">'+(a.activa?'Con clave':'Sin clave')+'</span></h3>'+
+      '<p class="accInfo">'+info+'</p>'+
+      '<div class="controls"><button class="btn prim" onclick="abrirCambiarAcceso(\''+x.rol+'\')">'+(a.activa?'Cambiar clave':'Poner clave')+'</button>'+
+      (a.activa?'<button class="btn danger" onclick="abrirQuitarAcceso(\''+x.rol+'\')">Quitar clave</button>':'')+'</div></div>';
+  }).join('');
+}
+function nombreRol(rol){ return (ROLES_ACC.find(x=>x.rol===rol)||{}).nombre || rol; }
+function abrirCambiarAcceso(rol){
+  abrirModalAcc((_accesos&&_accesos[rol]&&_accesos[rol].activa?'Cambiar':'Poner')+' clave de '+nombreRol(rol), 'La verán los operarios al abrir la pantalla. Mínimo 4 caracteres.',
+    '<label>Nueva clave</label><input id="maNueva" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">'+
+    '<label class="chk"><input type="checkbox" id="maVer"> Mostrar lo que escribo</label>'+
+    '<label>Repite la nueva clave</label><input id="maNueva2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">'+
+    camposFirmaHtml(),
+    'Guardar clave', async ()=>{
+      const n1 = $('maNueva').value.trim(), n2 = $('maNueva2').value.trim(), f = leerFirma();
+      if(n1.length<4) return 'La clave debe tener al menos 4 caracteres.';
+      if(n1!==n2) return 'Las dos claves no coinciden.';
+      if(f.error) return f.error;
+      const r = await postAcc({accion:'set_acceso', rol, nueva:n1, usuario:f.usuario, clave:f.clave});
+      if(!r.ok) return r.msg || 'No se pudo guardar.';
+      cargarAccesos(); return null;
+    });
+  $('maVer').onchange = ()=>{ const t = $('maVer').checked ? 'text' : 'password'; $('maNueva').type = t; $('maNueva2').type = t; };
+}
+function abrirQuitarAcceso(rol){
+  abrirModalAcc('Quitar clave de '+nombreRol(rol), 'La pantalla quedará abierta: cualquiera con el enlace podrá registrar.',
+    camposFirmaHtml(), 'Quitar clave', async ()=>{
+      const f = leerFirma(); if(f.error) return f.error;
+      const r = await postAcc({accion:'set_acceso', rol, nueva:'', usuario:f.usuario, clave:f.clave});
+      if(!r.ok) return r.msg || 'No se pudo quitar.';
+      cargarAccesos(); return null;
+    });
+}
 </script>
+
+<!-- Ventana de acción (campos de clave ocultos) -->
+<div id="modalAcc" class="modalfondo oculto" role="dialog" aria-modal="true" aria-labelledby="maTitulo">
+  <div class="modalcaja">
+    <h3 id="maTitulo"></h3>
+    <p class="sub" id="maSub"></p>
+    <div id="maCuerpo"></div>
+    <div id="maErr" role="alert"></div>
+    <div class="macts">
+      <button type="button" class="btn" onclick="cerrarModalAcc()">Cancelar</button>
+      <button type="button" class="btn prim" id="maOk">Guardar</button>
+    </div>
+  </div>
+</div>
 </body>
 </html>

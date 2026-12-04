@@ -40,6 +40,14 @@
   .modalbox .fila{margin-top:6px}
   .modalbox .fila .btn{flex:1;margin-top:0}
   button:focus-visible{outline:3px solid var(--accent-deep);outline-offset:2px}
+
+  /* Pantalla de acceso: la clave la administra el portal y la exige el servidor en cada envío */
+  .acceso{position:fixed;inset:0;background:var(--bg);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px}
+  .acceso.oculto{display:none}
+  .accesocaja{background:#fff;border-radius:16px;padding:24px;width:100%;max-width:340px;box-shadow:0 8px 30px rgba(0,0,0,.12)}
+  .accesocaja h2{font-family:"Space Grotesk",sans-serif;font-size:1.25rem;margin:0 0 4px}
+  .accesocaja p{margin:0 0 14px;color:var(--muted);font-size:.9rem}
+  #accesoErr{color:#a32d2d;font-size:.88rem;min-height:1.2em;margin-top:8px}
 </style>
 </head>
 <body>
@@ -73,6 +81,17 @@
         <button type="button" class="btn sec" id="claveCancel">Cancelar</button>
         <button type="button" class="btn" id="claveOk">Continuar</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Pantalla de acceso (clave de descarga, definida en el portal) -->
+  <div id="acceso" class="acceso" role="dialog" aria-modal="true" aria-labelledby="accesoTit">
+    <div class="accesocaja">
+      <h2 id="accesoTit">Descarga</h2>
+      <p id="accesoSub">Verificando acceso…</p>
+      <input id="accesoClave" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Clave de acceso">
+      <div id="accesoErr" role="alert"></div>
+      <button type="button" class="btn" id="accesoOk">Entrar</button>
     </div>
   </div>
 
@@ -117,17 +136,34 @@ $('claveOk').onclick=confirmarClave;
 $('claveCancel').onclick=cerrarClave;
 $('claveInput').addEventListener('keydown',e=>{ if(e.key==='Enter'){e.preventDefault();confirmarClave();} else if(e.key==='Escape') cerrarClave(); });
 
+// Misma normalización que el servidor: C_406CCF, "c 406 ccf" y C406CCF → C-406CCF
+function normPlaca(s){
+  let p=String(s||'').trim().toUpperCase().replace(/[\s_.‐-―−]+/g,'-').replace(/-{2,}/g,'-').replace(/^-+|-+$/g,'');
+  const c=p.replace(/[^A-Z0-9]/g,'');
+  if(/^[A-Z]\d{3}[A-Z]{3}$/.test(c)) p=c.charAt(0)+'-'+c.slice(1);
+  return p;
+}
 function leerQR(texto){
-  try{ const d=JSON.parse(texto); if(d&&d.placa) return String(d.placa).trim().toUpperCase(); }catch(e){}
-  return String(texto).trim().toUpperCase();
+  try{ const d=JSON.parse(texto); if(d&&d.placa) return normPlaca(d.placa); }catch(e){}
+  return normPlaca(texto);
+}
+// Si la placa se parece a la de una unidad en ruta, el servidor la sugiere: un toque la registra
+function mostrarSugerencias(lista){
+  if(!lista||!lista.length) return;
+  const e=$('res');
+  lista.forEach(p=>{
+    const b=document.createElement('button'); b.type='button'; b.className='btn'; b.style.marginTop='10px';
+    b.textContent='Registrar '+p; b.onclick=()=>enviar(p); e.appendChild(b);
+  });
 }
 function enviar(entrada){
   const placa=leerQR(entrada);
-  const reg={accion:ACCION,placa:placa,usuario:$('usuario').value,t:Date.now()};
+  const reg={accion:ACCION,clave_acceso:claveAcceso(),placa:placa,usuario:$('usuario').value,t:Date.now()};
   mostrar(null,'Enviando '+placa+' …');
   postear(reg).then(r=>{
     if(r.ok){mostrar(true,'Ingreso registrado · '+placa+(r.minutos!==undefined?' ('+r.minutos+' min en ruta)':''));$('enRuta').textContent=r.en_ruta;beep();vibra();}
-    else mostrar(false,r.msg);
+    else if(r.acceso===false){encolar(reg);mostrar(false,'La clave de acceso cambió. Tu registro quedó guardado y se enviará al ingresar la nueva.');accesoVencido();}
+    else{mostrar(false,r.msg);mostrarSugerencias(r.sugerencias);}
   }).catch(()=>{encolar(reg);mostrar(false,'Sin conexión. Guardado para sincronizar.');});
 }
 function postear(reg){
@@ -139,15 +175,53 @@ function encolar(reg){const c=colaGet();c.push(reg);colaSet(c);}
 async function sincronizar(){
   let c=colaGet();if(!c.length){mostrar(null,'No hay pendientes.');return;}
   const quedan=[];
-  for(const reg of c){try{const r=await postear(reg);if(!r.ok&&!/ya tiene|no hay viaje/i.test(r.msg))quedan.push(reg);}catch(e){quedan.push(reg);}}
+  let vencida=false;
+  for(const reg of c){try{reg.clave_acceso=claveAcceso();const r=await postear(reg);if(r.acceso===false){vencida=true;quedan.push(reg);}else if(!r.ok&&!/ya tiene|no hay viaje/i.test(r.msg))quedan.push(reg);}catch(e){quedan.push(reg);}}
+  if(vencida) accesoVencido();
   colaSet(quedan);mostrar(quedan.length?false:true,quedan.length?('Faltan '+quedan.length):'Pendientes sincronizados.');refrescar();
 }
 function refrescar(){fetch(API+'?accion=en_ruta').then(r=>r.json()).then(r=>{if(r.ok)$('enRuta').textContent=r.en_ruta_count;}).catch(()=>{});}
 function mostrar(ok,t){const e=$('res');e.textContent=t;e.className=ok===true?'ok':ok===false?'err':'';}
 function vibra(){if(navigator.vibrate)navigator.vibrate(120);}
 function beep(){try{const c=new(window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;o.connect(g);g.connect(c.destination);o.start();g.gain.setValueAtTime(.2,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.15);o.stop(c.currentTime+.15);}catch(e){}}
+
+// ── Acceso: la clave la define el administrador en el portal (pestaña Accesos) y el servidor la exige en cada envío ──
+const ROL='descarga', CLAVE_ACC_KEY='clave_acceso_'+ROL;
+const claveAcceso=()=>localStorage.getItem(CLAVE_ACC_KEY)||'';
+function mostrarAcceso(msg,sub){
+  $('accesoSub').textContent=sub||'Escribe la clave de acceso para continuar.'; $('accesoErr').textContent=msg||'';
+  $('accesoClave').value=''; $('acceso').classList.remove('oculto');
+  try{lector.stop().catch(()=>{});}catch(e){}
+  setTimeout(()=>$('accesoClave').focus(),50);
+}
+function ocultarAcceso(){ $('acceso').classList.add('oculto'); }
+function verificarAcceso(clave){
+  return fetch(API,{method:'POST',body:JSON.stringify({accion:'verificar_acceso',rol:ROL,clave_acceso:clave,usuario:$('usuario').value}),headers:{'Content-Type':'text/plain'}}).then(r=>r.json());
+}
+function entrarAcceso(){
+  const c=$('accesoClave').value.trim();
+  if(!c){ $('accesoErr').textContent='Escribe la clave.'; return; }
+  $('accesoOk').disabled=true; $('accesoErr').textContent='';
+  verificarAcceso(c).then(r=>{
+    if(r.ok){ localStorage.setItem(CLAVE_ACC_KEY,c); ocultarAcceso(); sincronizar(); }
+    else { $('accesoErr').textContent=r.msg||'Clave incorrecta.'; $('accesoClave').value=''; $('accesoClave').focus(); }
+  }).catch(()=>{ $('accesoErr').textContent='Sin conexión. Intenta de nuevo.'; })
+    .then(()=>{ $('accesoOk').disabled=false; });
+}
+$('accesoOk').onclick=entrarAcceso;
+$('accesoClave').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); entrarAcceso(); } });
+// Al abrir: si la pantalla no tiene clave, o la guardada sigue vigente, entra directo. Sin conexión y con clave guardada se deja
+// trabajar (los envíos quedan en la cola y el servidor decide al sincronizar).
+function revisarAcceso(){
+  verificarAcceso(claveAcceso()).then(r=>{
+    if(r.ok) ocultarAcceso();
+    else { localStorage.removeItem(CLAVE_ACC_KEY); mostrarAcceso(''); }
+  }).catch(()=>{ if(claveAcceso()) ocultarAcceso(); else mostrarAcceso('Sin conexión: no se pudo verificar el acceso.'); });
+}
+// El servidor rechazó la clave guardada (cambió): volver a pedirla
+function accesoVencido(){ localStorage.removeItem(CLAVE_ACC_KEY); mostrarAcceso('','La clave cambió. Escribe la nueva para continuar.'); }
 window.addEventListener('online',sincronizar);
-colaSet(colaGet());refrescar();
+colaSet(colaGet());revisarAcceso();refrescar();
 </script>
 </body>
 </html>
